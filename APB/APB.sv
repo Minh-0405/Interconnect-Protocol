@@ -1,17 +1,15 @@
-`timescale 1ns/1ps
 
 interface apb_if #(
     parameter int ADDR_WIDTH = 12,
-    parameter int WDATA_WIDTH = 32,
-    parameter int RDATA_WIDTH = 8
+    parameter int DATA_WIDTH = 32
 )();
     logic psel ;
     logic penable ;
     logic pwrite ;
     logic [ADDR_WIDTH-1:0] paddr ;
-    logic [WDATA_WIDTH-1:0] pwdata ;
-    logic [WDATA_WIDTH/8-1:0] pstrb ;
-    logic [RDATA_WIDTH-1:0] prdata ;
+    logic [DATA_WIDTH-1:0] pwdata ;
+    logic [DATA_WIDTH/8-1:0] pstrb ;
+    logic [DATA_WIDTH-1:0] prdata ;
     logic pready ;
     logic pslverr ;
 
@@ -28,8 +26,7 @@ endinterface
 
 module APB_Master #(
     parameter int ADDR_WIDTH = 12,
-    parameter int WDATA_WIDTH = 32,
-    parameter int RDATA_WIDTH = 8
+    parameter int DATA_WIDTH = 32
 )
 (
     input  logic clk, rst_n,
@@ -40,9 +37,9 @@ module APB_Master #(
     output logic ack,
     output logic done,
     input  logic [ADDR_WIDTH-1:0] cmd_addr,
-    input  logic [WDATA_WIDTH-1:0] cmd_wdata,
-    input  logic [WDATA_WIDTH/8-1:0] cmd_strb,
-    output logic [RDATA_WIDTH-1:0] cmd_rdata,
+    input  logic [DATA_WIDTH-1:0] cmd_wdata,
+    input  logic [DATA_WIDTH/8-1:0] cmd_strb,
+    output logic [DATA_WIDTH-1:0] cmd_rdata,
     apb_if.master apb_m
 );
     typedef enum logic [2:0] {
@@ -63,10 +60,10 @@ module APB_Master #(
             SETUP: next_state = ACCESS ;
             ACCESS: begin
                 if(!apb_m.pready) next_state = state ;
-                else if((!cmd_mode) | (cmd_mode & (!(counter ^ (cmd_len+1)))))
-                    next_state = IDLE ;
-                else
+                else if(cmd_mode & (counter != (cmd_len+1)))
                     next_state = SETUP ;
+                else
+                    next_state = IDLE ;
             end
             default: ;
         endcase
@@ -105,9 +102,8 @@ module APB_Master #(
                 end
                 default: ;
             endcase
-            ack <= apb_m.pready ;
-            done <= (!cmd_mode & apb_m.pready) |
-                             (cmd_mode & (!(counter ^ (cmd_len+1)) & apb_m.pready)) ;
+            ack <= (apb_m.pready & state == ACCESS) ;
+            done <= (state == ACCESS & next_state == IDLE) ;
             if(apb_m.pready & !cmd_write) cmd_rdata <= apb_m.prdata ;
         end
     end
@@ -115,72 +111,23 @@ endmodule
 
 module APB_Slave #(
     parameter int ADDR_WIDTH = 12,
-    parameter int WDATA_WIDTH = 32,
-    parameter int RDATA_WIDTH =8
+    parameter int DATA_WIDTH = 32
 )
 (
     input  logic clk, rst_n,
-    apb_if.slave apb_s
+    apb_if.slave apb_s,
+    output logic en, w_en,
+    output logic [DATA_WIDTH-1:0] wdata,
+    output logic [DATA_WIDTH/8-1:0] strb,
+    output logic [ADDR_WIDTH-1:0] addr,
+    input  logic [DATA_WIDTH-1:0] rdata,
+    input  logic reg_done
 );
-    logic [RDATA_WIDTH-1:0] regs [2**(ADDR_WIDTH-1)] ;
-    logic [RDATA_WIDTH-1:0] slow_regs [2**(ADDR_WIDTH-1)] ;
-    logic slow_regs_en [2**(ADDR_WIDTH-1)] ;
-
-    logic [10:0] counter ;
-    always_ff @(posedge clk, negedge rst_n) begin
-        if(!rst_n) counter <= 'b0 ;
-        else begin
-            if(slow_regs_en[apb_s.paddr[ADDR_WIDTH-2:0]]) counter <= 'b0 ;
-            else if(apb_s.penable & apb_s.paddr[ADDR_WIDTH-1])
-                counter <= counter +1 ;
-        end
-    end
-    genvar i ;
-    generate;
-        for(i=1 ; i <= 1<<(ADDR_WIDTH-1) ; i++)
-        begin : g_en
-            assign slow_regs_en[i-1] = (counter == i) ;
-        end
-    endgenerate
-
-    always_ff @(posedge clk or negedge rst_n) begin
-        if(!rst_n) begin
-            for(int i=0 ; i < 1<<(ADDR_WIDTH-1) ; i++) begin
-                regs[i] <= 'b0 ;
-                slow_regs[i] <= 'b0 ;
-            end
-        end
-        else begin
-             if(apb_s.penable & apb_s.pwrite & !apb_s.paddr[ADDR_WIDTH-1]) begin
-                for(int i=0 ; i< WDATA_WIDTH/8 ; i++) begin
-                    if(apb_s.pstrb[i])
-                        regs[apb_s.paddr + i] <= apb_s.pwdata[i*RDATA_WIDTH +: RDATA_WIDTH] ;
-                end
-            end
-            if(slow_regs_en[apb_s.paddr[ADDR_WIDTH-2:0]]) begin
-                for(int i=0 ; i<WDATA_WIDTH/8 ; i++) begin
-                    if(apb_s.pstrb[i])
-                        slow_regs[apb_s.paddr[ADDR_WIDTH-2:0]+i] <= apb_s.pwdata[i*RDATA_WIDTH +: RDATA_WIDTH] ;
-                end
-            end
-        end
-    end
-
-    always_comb begin
-        apb_s.prdata = 'b0 ;
-        apb_s.pready = 1'b0 ;
-        apb_s.pslverr = 1'b0 ;
-        if(apb_s.penable) begin
-            if(!apb_s.paddr[ADDR_WIDTH-1]) begin
-                apb_s.pready = 1'b1 ;
-                if(!apb_s.pwrite) apb_s.prdata = regs[apb_s.paddr] ;
-            end
-            else begin
-                if(slow_regs_en[apb_s.paddr[ADDR_WIDTH-2:0]]) begin
-                    if(!apb_s.pwrite) apb_s.prdata = slow_regs[apb_s.paddr[ADDR_WIDTH-2:0]] ;
-                    apb_s.pready = 1'b1 ;
-                end
-            end
-        end
-    end
+    assign en = apb_s.penable ;
+    assign w_en = apb_s.penable & apb_s.pwrite ;
+    assign wdata = apb_s.psel? apb_s.pwdata : 'b0 ;
+    assign strb = apb_s.psel?  apb_s.pstrb : 'b0 ;
+    assign addr = apb_s.psel? apb_s.paddr : 'b0 ;
+    assign apb_s.prdata = (apb_s.penable & reg_done)? rdata : 'b0 ;
+    assign apb_s.pready = !(apb_s.penable & !reg_done) ;
 endmodule
