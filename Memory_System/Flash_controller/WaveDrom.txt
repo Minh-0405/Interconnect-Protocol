@@ -1,0 +1,22 @@
+// Read operation
+{signal: [
+{name: 'clk', wave: 'P.............................'},																// clk = 64MHz -> 15.625ns
+// --- APB IF ----
+{name: 'pwrite',  			wave: 'x.0..............x.'},
+{name: 'psel',    			wave: '0.1..............0.'},
+{name: 'penable', 			wave: '0..1.............0.'},
+{name: 'r_start',  			wave: '0..1.............0.'},
+{name: 'pready',  			wave: '1..0............1..'},
+{name: 'prdata[7:0]', 		wave: 'x...............=x.', data: ["D2D1"]},
+{name: 'CE',  				wave: '1...0...........1..'}, // Enable control pin										// Tce = 70ns -> 5clk
+{name: 'OE',  				wave: '1......0........1..'}, // Output enable pin										// Toe = 30ns -> 2clk
+{name: 'counter1',			wave: '=...=======......=.', data: ["0","1","2","3","4","5","6","7","0"]},
+{name: 'state',				wave: '=...=.....=......=.', data: ["IDLE","R1","R2","IDLE"]},
+{name: 'counter2',			wave: '=.........========.', data: ["0","1","2","3","4","5","6","7","0"]},
+{name: 'paddr[11:0]' , 		wave: 'x.=.............x..', data: ["0x8"]},	
+{name: 'fls_addr[11:0]' , 	wave: 'x...=.....=.....x..', data: ["0x4","0x5"]},										// Taa = 70ns -> 5clk
+{name: 'fls_rdata[7:0]', 	wave: 'z........=.z...=.z.', data: ["D1", "D2", "D3"]}									// Tdf = 20ns -> 2clk
+],
+ config: { hscale: 2}
+}
+ 
